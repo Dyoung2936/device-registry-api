@@ -196,7 +196,7 @@ def login():
     # Build JWT claims.
     payload = {
         "sub": str(user.id),
-        "role": "user",
+        "role": user.role,
         "exp": exp,
     }
 
@@ -230,7 +230,152 @@ def me():
             "message": "User account not found.",
         }), 404
 
+    created_at = user.created_at
+
+    if created_at is not None:
+        if created_at.tzinfo is None:
+            created_at = created_at.replace(tzinfo=timezone.utc)
+
+        created_at = (
+            created_at.astimezone(timezone.utc)
+            .isoformat()
+            .replace("+00:00", "Z")
+        )
+
     return jsonify({
         "id": user.id,
         "email": user.email,
+        "created_at": created_at,
+    }), 200
+@auth_bp.route("/me", methods=["PATCH"])
+@token_required
+def update_me():
+    """Update the authenticated user's profile."""
+
+    data = request.get_json(silent=True)
+    errors = {}
+
+    # Require a JSON object.
+    if not isinstance(data, dict):
+        errors["body"] = ["A JSON object is required."]
+
+    elif not data:
+        errors["body"] = ["At least one field must be provided."]
+
+    else:
+        # Only email is allowed to be updated.
+        for field in data:
+            if field != "email":
+                errors[field] = ["This field cannot be updated."]
+
+        # Validate email.
+        if "email" not in data:
+            errors["email"] = ["This field is required."]
+
+        elif not isinstance(data["email"], str):
+            errors["email"] = ["This field must be a string."]
+
+        else:
+            email = data["email"].strip().lower()
+
+            if not email:
+                errors.setdefault("email", []).append(
+                    "Email cannot be empty."
+                )
+            else:
+                if len(email) > 255:
+                    errors.setdefault("email", []).append(
+                        "Email cannot exceed 255 characters."
+                    )
+
+                if not re.fullmatch(
+                    r"[^@\s]+@[^@\s]+\.[^@\s]+",
+                    email,
+                ):
+                    errors.setdefault("email", []).append(
+                        "A valid email address is required."
+                    )
+
+    # Return validation errors.
+    if errors:
+        return jsonify({
+            "code": "VALIDATION_ERROR",
+            "message": "The profile update is invalid.",
+            "errors": errors,
+        }), 400
+
+    # Identify the user using the verified JWT identity.
+    user = db.session.get(User, g.user_id)
+
+    if user is None:
+        return jsonify({
+            "code": "USER_NOT_FOUND",
+            "message": "User account not found.",
+        }), 404
+
+    # Check whether another user already owns this email.
+    existing_user = User.query.filter(
+        User.email == email,
+        User.id != user.id,
+    ).first()
+
+    if existing_user:
+        return jsonify({
+            "code": "EMAIL_ALREADY_REGISTERED",
+            "message": "An account with this email already exists.",
+            "errors": {
+                "email": [
+                    "This email address is already registered."
+                ]
+            },
+        }), 409
+
+    # Update only the authenticated user's email.
+    user.email = email
+    db.session.commit()
+
+    # Format created_at as UTC.
+    created_at = user.created_at
+
+    if created_at.tzinfo is None:
+        created_at = created_at.replace(tzinfo=timezone.utc)
+
+    created_at = (
+        created_at.astimezone(timezone.utc)
+        .isoformat()
+        .replace("+00:00", "Z")
+    )
+
+    # Return the public profile.
+    return jsonify({
+        "id": user.id,
+        "email": user.email,
+        "created_at": created_at,
+    }), 200
+@auth_bp.route("/admin/ping", methods=["GET"])
+@token_required
+def admin_ping():
+    """Test endpoint restricted to administrators."""
+
+    user = db.session.get(User, g.user_id)
+
+    if user is None:
+        return jsonify({
+            "code": "UNAUTHORIZED",
+            "message": "User account not found.",
+        }), 401
+
+    if user.role != "admin":
+        return jsonify({
+            "code": "FORBIDDEN",
+            "message": "Administrator access is required.",
+        }), 403
+
+    return jsonify({
+        "message": "Admin access granted.",
+        "user": {
+            "id": user.id,
+            "email": user.email,
+            "role": user.role,
+        },
     }), 200

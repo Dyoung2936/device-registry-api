@@ -49,6 +49,12 @@ def token_required(view_function):
             if user_id <= 0:
                 raise ValueError("Invalid user ID.")
 
+        except jwt.ExpiredSignatureError:
+            return jsonify({
+                "code": "UNAUTHORIZED",
+                "message": "Access token has expired.",
+            }), 401
+
         except (
             jwt.PyJWTError,
             TypeError,
