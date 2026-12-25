@@ -1,10 +1,14 @@
 """Authentication routes."""
 
 import re
-from datetime import timezone
+from datetime import datetime, timedelta, timezone
 
-from flask import Blueprint, jsonify, request
-from werkzeug.security import generate_password_hash
+import jwt
+from flask import Blueprint, current_app, jsonify, request
+from werkzeug.security import (
+    check_password_hash,
+    generate_password_hash,
+)
 
 from device_registry.extensions import db
 from device_registry.models import User
@@ -137,3 +141,78 @@ def register():
             "created_at": created_at,
         },
     }), 201
+@auth_bp.route("/login", methods=["POST"])
+def login():
+    """Authenticate a user and issue a JWT."""
+
+    data = request.get_json(silent=True)
+    errors = {}
+
+    # Validate the request body.
+    if not isinstance(data, dict):
+        errors["body"] = ["A JSON object is required."]
+    else:
+        email = data.get("email")
+        password = data.get("password")
+
+        if not isinstance(email, str) or not email.strip():
+            errors["email"] = ["A valid email is required."]
+
+        if not isinstance(password, str) or not password:
+            errors["password"] = ["A password is required."]
+
+    if errors:
+        return jsonify({
+            "code": "VALIDATION_ERROR",
+            "message": "The login information is invalid.",
+            "errors": errors,
+        }), 400
+
+    # Normalize the email and find the user.
+    email = email.strip().lower()
+    user = User.query.filter_by(email=email).first()
+
+    # Return the same response for unknown email and wrong password.
+    if user is None or not check_password_hash(
+        user.password_hash,
+        password,
+    ):
+        return jsonify({
+            "code": "INVALID_CREDENTIALS",
+            "message": "Email or password is incorrect.",
+        }), 401
+
+    # Load JWT configuration.
+    secret = current_app.config["JWT_SECRET_KEY"]
+    lifetime = current_app.config[
+        "JWT_ACCESS_TOKEN_LIFETIME_MINUTES"
+    ]
+
+    # Calculate token expiration in UTC.
+    now = datetime.now(timezone.utc)
+    exp = now + timedelta(minutes=lifetime)
+
+    # Build JWT claims.
+    payload = {
+        "sub": str(user.id),
+        "role": "user",
+        "exp": exp,
+    }
+
+    # Sign the JWT using HS256.
+    token = jwt.encode(
+        payload,
+        secret,
+        algorithm="HS256",
+    )
+
+    return jsonify({
+        "message": "Login successful.",
+        "access_token": token,
+        "token_type": "Bearer",
+        "expires_in": lifetime * 60,
+        "user": {
+            "id": user.id,
+            "email": user.email,
+        },
+    }), 200

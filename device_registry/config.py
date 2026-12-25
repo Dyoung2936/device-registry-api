@@ -10,6 +10,11 @@ class Config:
 
     SECRET_KEY = os.getenv("SECRET_KEY")
     JWT_SECRET_KEY = os.getenv("JWT_SECRET")
+
+    JWT_ACCESS_TOKEN_LIFETIME_MINUTES = int(
+        os.getenv("JWT_ACCESS_TOKEN_LIFETIME_MINUTES", "30")
+    )
+
     SQLALCHEMY_TRACK_MODIFICATIONS = False
 
 
@@ -28,7 +33,7 @@ class TestingConfig(Config):
     TESTING = True
     DEBUG = False
     SECRET_KEY = "testing-only-key"
-    JWT_SECRET_KEY = "testing-only-jwt-key"
+    JWT_SECRET_KEY = "testing-only-jwt-secret-key-for-device-registry-tests"
     SQLALCHEMY_DATABASE_URI = "sqlite:///:memory:"
 
 
