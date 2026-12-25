@@ -28,3 +28,9 @@ class User(db.Model):
         nullable=False,
         default=lambda: datetime.now(timezone.utc),
     )
+    role = db.Column(
+        db.String(20),
+        nullable=False,
+        default="user",
+        server_default="user",
+    )
