@@ -4,7 +4,7 @@ import re
 from datetime import datetime, timedelta, timezone
 
 import jwt
-from flask import Blueprint, current_app, jsonify, request
+from flask import Blueprint, current_app, g, jsonify, request
 from werkzeug.security import (
     check_password_hash,
     generate_password_hash,
@@ -12,6 +12,7 @@ from werkzeug.security import (
 
 from device_registry.extensions import db
 from device_registry.models import User
+from .decorators import token_required
 
 
 auth_bp = Blueprint(
@@ -215,4 +216,21 @@ def login():
             "id": user.id,
             "email": user.email,
         },
+    }), 200
+@auth_bp.route("/me", methods=["GET"])
+@token_required
+def me():
+    """Return information about the authenticated user."""
+
+    user = db.session.get(User, g.user_id)
+
+    if user is None:
+        return jsonify({
+            "code": "USER_NOT_FOUND",
+            "message": "User account not found.",
+        }), 404
+
+    return jsonify({
+        "id": user.id,
+        "email": user.email,
     }), 200
