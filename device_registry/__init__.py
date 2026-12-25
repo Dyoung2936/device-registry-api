@@ -12,11 +12,6 @@ def create_app(config_name):
 
     app.config.from_object(config_by_name[config_name])
 
-    # TEMPORARY: verify runtime configuration from .env
-    print(
-        "CONFIG CHECK - SQLALCHEMY_DATABASE_URI:",
-        app.config["SQLALCHEMY_DATABASE_URI"],
-    )
 
     # Initialize extensions
     from .extensions import db, migrate
