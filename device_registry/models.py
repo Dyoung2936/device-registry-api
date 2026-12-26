@@ -34,3 +34,38 @@ class User(db.Model):
         default="user",
         server_default="user",
     )
+
+
+class Device(db.Model):
+    """A device owned by a registered user."""
+    __tablename__ = "devices"
+
+    id = db.Column(db.Integer, primary_key=True)
+
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("users.id"),
+        nullable=False,
+        index=True,
+    )
+
+    name = db.Column(db.String(120), nullable=False)
+    device_type = db.Column(db.String(50), nullable=False)
+
+    manufacturer = db.Column(db.String(100), nullable=True)
+    model = db.Column(db.String(100), nullable=True)
+    serial_number = db.Column(db.String(100), nullable=True)
+    operating_system = db.Column(db.String(100), nullable=True)
+
+    created_at = db.Column(
+        db.DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+    )
+
+    updated_at = db.Column(
+        db.DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+        onupdate=lambda: datetime.now(timezone.utc),
+    )
