@@ -1,0 +1,202 @@
+"""Device management routes."""
+
+from datetime import timezone
+
+from flask import Blueprint, g, jsonify, request
+
+from device_registry.auth.decorators import token_required
+from device_registry.extensions import db
+from device_registry.models import Device, User
+
+
+devices_bp = Blueprint("devices", __name__)
+
+
+def validation_error(errors):
+    """Return the API's standard validation error response."""
+    return jsonify({
+        "code": "VALIDATION_ERROR",
+        "message": "The device information is invalid.",
+        "errors": errors,
+    }), 400
+
+
+def format_timestamp(value):
+    """Format a database timestamp as UTC ISO 8601."""
+    if value is None:
+        return None
+
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+
+    return (
+        value.astimezone(timezone.utc)
+        .isoformat()
+        .replace("+00:00", "Z")
+    )
+
+
+def serialize_device(device):
+    """Return the public representation of a device."""
+    return {
+        "id": device.id,
+        "user_id": device.user_id,
+        "name": device.name,
+        "device_type": device.device_type,
+        "manufacturer": device.manufacturer,
+        "model": device.model,
+        "serial_number": device.serial_number,
+        "operating_system": device.operating_system,
+        "created_at": format_timestamp(device.created_at),
+        "updated_at": format_timestamp(device.updated_at),
+    }
+
+
+@devices_bp.route("/devices", methods=["POST"])
+@token_required
+def create_device():
+    """Create a device owned by the authenticated user."""
+
+    data = request.get_json(silent=True)
+    errors = {}
+    device_data = {}
+
+    allowed_fields = {
+        "name",
+        "device_type",
+        "manufacturer",
+        "model",
+        "serial_number",
+        "operating_system",
+    }
+
+    required_fields = {
+        "name": 120,
+        "device_type": 50,
+    }
+
+    optional_fields = {
+        "manufacturer": 100,
+        "model": 100,
+        "serial_number": 100,
+        "operating_system": 100,
+    }
+
+    # Require a JSON object.
+    if not isinstance(data, dict):
+        errors["body"] = ["A JSON object is required."]
+
+    else:
+        # Reject fields that the client is not allowed to set.
+        for field in data:
+            if field not in allowed_fields:
+                errors[field] = ["This field is not allowed."]
+
+        # Validate required fields.
+        for field, max_length in required_fields.items():
+            if field not in data:
+                errors[field] = ["This field is required."]
+
+            elif not isinstance(data[field], str):
+                errors[field] = ["This field must be a string."]
+
+            else:
+                value = data[field].strip()
+
+                if not value:
+                    errors[field] = ["This field cannot be empty."]
+                elif len(value) > max_length:
+                    errors[field] = [
+                        f"This field cannot exceed {max_length} characters."
+                    ]
+                else:
+                    device_data[field] = value
+
+        # Validate optional fields.
+        for field, max_length in optional_fields.items():
+            if field not in data:
+                continue
+
+            value = data[field]
+
+            if value is None:
+                device_data[field] = None
+
+            elif not isinstance(value, str):
+                errors[field] = ["This field must be a string or null."]
+
+            else:
+                value = value.strip()
+
+                if not value:
+                    device_data[field] = None
+                elif len(value) > max_length:
+                    errors[field] = [
+                        f"This field cannot exceed {max_length} characters."
+                    ]
+                else:
+                    device_data[field] = value
+
+    if errors:
+        return validation_error(errors)
+
+    # Confirm that the authenticated account still exists.
+    user = db.session.get(User, g.user_id)
+
+    if user is None:
+        return jsonify({
+            "code": "USER_NOT_FOUND",
+            "message": "User account not found.",
+        }), 404
+
+    # Ownership always comes from the verified JWT identity.
+    device = Device(
+        user_id=user.id,
+        **device_data,
+    )
+
+    db.session.add(device)
+    db.session.commit()
+
+    return jsonify({
+        "message": "Device created successfully.",
+        "device": serialize_device(device),
+    }), 201
+
+
+@devices_bp.route("/devices", methods=["GET"])
+@token_required
+def list_devices():
+    """List only devices belonging to the authenticated user."""
+
+    devices = db.session.scalars(
+        db.select(Device)
+        .where(Device.user_id == g.user_id)
+        .order_by(Device.id)
+    ).all()
+
+    return jsonify({
+        "devices": [
+            serialize_device(device)
+            for device in devices
+        ],
+        "count": len(devices),
+    }), 200
+
+
+@devices_bp.route("/devices/<int:device_id>", methods=["GET"])
+@token_required
+def get_device(device_id):
+    """Retrieve a device by its primary key."""
+
+    device = db.session.get(Device, device_id)
+
+    if device is None:
+        return jsonify({
+            "code": "DEVICE_NOT_FOUND",
+            "message": "Device not found.",
+        }), 404
+
+    return jsonify({
+        "device": serialize_device(device),
+    }), 200
