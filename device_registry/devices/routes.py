@@ -200,3 +200,128 @@ def get_device(device_id):
     return jsonify({
         "device": serialize_device(device),
     }), 200
+
+
+@devices_bp.route("/devices/<int:device_id>", methods=["PATCH"])
+@token_required
+def update_device(device_id):
+    """Update an existing device."""
+
+    device = db.session.get(Device, device_id)
+
+    if device is None:
+        return jsonify({
+            "code": "DEVICE_NOT_FOUND",
+            "message": "Device not found.",
+        }), 404
+
+    data = request.get_json(silent=True)
+    errors = {}
+    updates = {}
+
+    required_fields = {
+        "name": 120,
+        "device_type": 50,
+    }
+
+    optional_fields = {
+        "manufacturer": 100,
+        "model": 100,
+        "serial_number": 100,
+        "operating_system": 100,
+    }
+
+    allowed_fields = set(required_fields) | set(optional_fields)
+
+    if not isinstance(data, dict):
+        errors["body"] = ["A JSON object is required."]
+
+    elif not data:
+        errors["body"] = ["At least one field must be provided."]
+
+    else:
+        for field in data:
+            if field not in allowed_fields:
+                errors[field] = ["This field cannot be updated."]
+
+        for field, max_length in required_fields.items():
+            if field not in data:
+                continue
+
+            value = data[field]
+
+            if not isinstance(value, str):
+                errors[field] = ["This field must be a string."]
+            else:
+                value = value.strip()
+
+                if not value:
+                    errors[field] = ["This field cannot be empty."]
+                elif len(value) > max_length:
+                    errors[field] = [
+                        f"This field cannot exceed {max_length} characters."
+                    ]
+                else:
+                    updates[field] = value
+
+        for field, max_length in optional_fields.items():
+            if field not in data:
+                continue
+
+            value = data[field]
+
+            if value is None:
+                updates[field] = None
+
+            elif not isinstance(value, str):
+                errors[field] = [
+                    "This field must be a string or null."
+                ]
+
+            else:
+                value = value.strip()
+
+                if not value:
+                    updates[field] = None
+                elif len(value) > max_length:
+                    errors[field] = [
+                        f"This field cannot exceed {max_length} characters."
+                    ]
+                else:
+                    updates[field] = value
+
+    if errors:
+        return validation_error(errors)
+
+    # Ownership enforcement is intentionally not part of this lesson.
+    for field, value in updates.items():
+        setattr(device, field, value)
+
+    db.session.commit()
+
+    return jsonify({
+        "message": "Device updated successfully.",
+        "device": serialize_device(device),
+    }), 200
+
+
+@devices_bp.route("/devices/<int:device_id>", methods=["DELETE"])
+@token_required
+def delete_device(device_id):
+    """Delete a device by its primary key."""
+
+    device = db.session.get(Device, device_id)
+
+    if device is None:
+        return jsonify({
+            "code": "DEVICE_NOT_FOUND",
+            "message": "Device not found.",
+        }), 404
+
+    db.session.delete(device)
+    db.session.commit()
+
+    return jsonify({
+        "message": "Device deleted successfully.",
+        "device_id": device_id,
+    }), 200
