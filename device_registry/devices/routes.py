@@ -52,6 +52,22 @@ def serialize_device(device):
     }
 
 
+
+
+def get_owned_device_or_404(device_id):
+    """Return a device only when it belongs to the authenticated user."""
+
+    device = db.session.get(Device, device_id)
+
+    if device is None or device.user_id != g.user_id:
+        return None, (jsonify({
+            "code": "DEVICE_NOT_FOUND",
+            "message": "Device not found.",
+            "errors": {},
+        }), 404)
+
+    return device, None
+
 @devices_bp.route("/devices", methods=["POST"])
 @token_required
 def create_device():
@@ -147,6 +163,7 @@ def create_device():
         return jsonify({
             "code": "USER_NOT_FOUND",
             "message": "User account not found.",
+            "errors": {},
         }), 404
 
     # Ownership always comes from the verified JWT identity.
@@ -187,15 +204,12 @@ def list_devices():
 @devices_bp.route("/devices/<int:device_id>", methods=["GET"])
 @token_required
 def get_device(device_id):
-    """Retrieve a device by its primary key."""
+    """Retrieve a device owned by the authenticated user."""
 
-    device = db.session.get(Device, device_id)
+    device, error = get_owned_device_or_404(device_id)
 
-    if device is None:
-        return jsonify({
-            "code": "DEVICE_NOT_FOUND",
-            "message": "Device not found.",
-        }), 404
+    if error is not None:
+        return error
 
     return jsonify({
         "device": serialize_device(device),
@@ -207,13 +221,10 @@ def get_device(device_id):
 def update_device(device_id):
     """Update an existing device."""
 
-    device = db.session.get(Device, device_id)
+    device, error = get_owned_device_or_404(device_id)
 
-    if device is None:
-        return jsonify({
-            "code": "DEVICE_NOT_FOUND",
-            "message": "Device not found.",
-        }), 404
+    if error is not None:
+        return error
 
     data = request.get_json(silent=True)
     errors = {}
@@ -293,7 +304,6 @@ def update_device(device_id):
     if errors:
         return validation_error(errors)
 
-    # Ownership enforcement is intentionally not part of this lesson.
     for field, value in updates.items():
         setattr(device, field, value)
 
@@ -310,13 +320,10 @@ def update_device(device_id):
 def delete_device(device_id):
     """Delete a device by its primary key."""
 
-    device = db.session.get(Device, device_id)
+    device, error = get_owned_device_or_404(device_id)
 
-    if device is None:
-        return jsonify({
-            "code": "DEVICE_NOT_FOUND",
-            "message": "Device not found.",
-        }), 404
+    if error is not None:
+        return error
 
     db.session.delete(device)
     db.session.commit()
