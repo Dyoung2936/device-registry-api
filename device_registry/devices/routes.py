@@ -184,21 +184,74 @@ def create_device():
 @devices_bp.route("/devices", methods=["GET"])
 @token_required
 def list_devices():
-    """List only devices belonging to the authenticated user."""
+    """List the authenticated user's devices with pagination."""
 
+    page_value = request.args.get("page", "1")
+    per_page_value = request.args.get("per_page", "10")
+    errors = {}
+
+    # Validate page number.
+    page_value = page_value.strip()
+
+    if not page_value.isascii() or not page_value.isdecimal():
+        errors["page"] = ["Page must be a positive integer."]
+    else:
+        page = int(page_value)
+        if page <= 0:
+            errors["page"] = ["Page must be a positive integer."]
+
+    # Validate page size.
+    per_page_value = per_page_value.strip()
+
+    if not per_page_value.isascii() or not per_page_value.isdecimal():
+        errors["per_page"] = ["Per-page must be a positive integer."]
+    else:
+        per_page = int(per_page_value)
+
+        if per_page <= 0:
+            errors["per_page"] = [
+                "Per-page must be a positive integer."
+            ]
+        elif per_page > 50:
+            errors["per_page"] = [
+                "Per-page cannot exceed 50."
+            ]
+
+    if errors:
+        return validation_error(errors)
+
+    # Count only devices belonging to the authenticated user.
+    total = db.session.scalar(
+        db.select(db.func.count(Device.id))
+        .where(Device.user_id == g.user_id)
+    ) or 0
+
+    # Calculate the offset for the requested page.
+    offset = (page - 1) * per_page
+
+    # Retrieve only this user's devices in stable ID order.
     devices = db.session.scalars(
         db.select(Device)
         .where(Device.user_id == g.user_id)
         .order_by(Device.id)
+        .limit(per_page)
+        .offset(offset)
     ).all()
 
+    pages = (total + per_page - 1) // per_page
+
     return jsonify({
-        "devices": [
+        "items": [
             serialize_device(device)
             for device in devices
         ],
-        "count": len(devices),
+        "page": page,
+        "per_page": per_page,
+        "total": total,
+        "pages": pages,
     }), 200
+
+
 
 
 @devices_bp.route("/devices/<int:device_id>", methods=["GET"])
