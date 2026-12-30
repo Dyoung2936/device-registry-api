@@ -181,6 +181,7 @@ def login():
         return jsonify({
             "code": "INVALID_CREDENTIALS",
             "message": "Email or password is incorrect.",
+            "errors": {},
         }), 401
 
     # Load JWT configuration.
@@ -228,6 +229,7 @@ def me():
         return jsonify({
             "code": "USER_NOT_FOUND",
             "message": "User account not found.",
+            "errors": {},
         }), 404
 
     created_at = user.created_at
@@ -311,6 +313,7 @@ def update_me():
         return jsonify({
             "code": "USER_NOT_FOUND",
             "message": "User account not found.",
+            "errors": {},
         }), 404
 
     # Check whether another user already owns this email.
@@ -363,12 +366,14 @@ def admin_ping():
         return jsonify({
             "code": "UNAUTHORIZED",
             "message": "User account not found.",
+            "errors": {},
         }), 401
 
     if user.role != "admin":
         return jsonify({
             "code": "FORBIDDEN",
             "message": "Administrator access is required.",
+            "errors": {},
         }), 403
 
     return jsonify({

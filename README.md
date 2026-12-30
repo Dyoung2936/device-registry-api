@@ -1,112 +1,267 @@
 # Device Registry API
 
-A Flask backend application for managing personal technology device inventories.
+A Flask backend API for managing personal technology device inventories.
 
-Users will be able to register, authenticate, and manage their own device records.
+Users can register, authenticate, and create, view, update, and delete their own device records. Each device belongs to one authenticated user.
 
 ## Project Status
 
-The project is currently in its initial development stage.
+The API currently includes:
 
-The current foundation includes:
-- Flask application factory and configuration.
-- Environment-based settings.
-- SQLAlchemy database extension.
-- Flask-Migrate integration.
-- Main application blueprint.
+- Flask application factory and environment-based configuration.
+- User registration and password hashing.
+- JWT authentication and protected routes.
+- User profile read and update endpoints.
+- Role-based authorization and admin functionality.
+- Device creation, listing, retrieval, updating, and deletion.
+- Device ownership enforcement.
+- Request validation and consistent JSON error responses.
+- Paginated device listings.
+- SQLAlchemy models and Flask-Migrate database migrations.
+- Docker and Docker Compose support with PostgreSQL.
 
-Authentication, device management endpoints, and database models are planned development tasks.
+Public host deployment is the next project milestone.
 
 ## Requirements
+
+For local development:
 
 - Python 3.11 or newer
 - Git
 - A terminal
 
-## Setup
+For Docker Compose:
 
-### 1. Clone the repository
+- Docker Engine
+- Docker Compose V2
+
+## Clone the Repository
 
     git clone https://github.com/Dyoung2936/device-registry-api.git
     cd device-registry-api
 
-### 2. Create and activate a virtual environment
+## Local Development Setup
+
+### 1. Create and activate a virtual environment
 
     python3 -m venv .venv
     source .venv/bin/activate
 
-### 3. Install dependencies
+### 2. Install dependencies
 
     python -m pip install --upgrade pip
     pip install -r requirements.txt
 
-### 4. Create the environment file
+### 3. Configure environment variables
 
     cp .env.example .env
 
-Configure the environment variables as described below.
-
-### 5. Run the development server
-
-    flask --app 'device_registry:create_app("development")' run
-
-The development server will be available at:
-
-http://127.0.0.1:5000
-
-To verify that the application is responding, visit:
-
-http://127.0.0.1:5000/hello
-
-## Environment Variables
-
-The application uses environment variables for secrets and database configuration.
-
-Copy the example template:
-
-    cp .env.example .env
-
-Configure these variables in your local .env file:
-
-| Variable | Description |
-|---|---|
-| JWT_SECRET | Secret reserved for signing and verifying JWT authentication tokens. |
-| SECRET_KEY | Flask application secret key. |
-| DATABASE_URL | SQLAlchemy database connection URL. |
-
-### Generating local secrets
-
-Generate two separate random secrets:
+Generate separate secrets:
 
     python -c "import secrets; print('JWT_SECRET=' + secrets.token_urlsafe(48)); print('SECRET_KEY=' + secrets.token_urlsafe(48))"
 
-Copy the generated values into .env, replacing the example placeholders.
+Copy the generated values into `.env`.
 
-### Development database
+For local development, leave `DATABASE_URL` blank. The development configuration uses SQLite by default.
 
-For local development, leave DATABASE_URL blank:
+### 4. Apply database migrations
 
-    DATABASE_URL=
+    flask --app 'device_registry:create_app("development")' db upgrade
 
-The development configuration will use its default SQLite database.
+### 5. Start the development server
 
-For other environments, provide an appropriate SQLAlchemy database connection URL.
+    flask --app 'device_registry:create_app("development")' run
 
-**Security:** Never commit .env or share its secret values. The .env.example file contains placeholders and is safe to include in Git.
+The development server runs at:
+
+    http://127.0.0.1:5000
+
+Verify the API:
+
+    curl -i http://127.0.0.1:5000/health
+
+## Running with Docker Compose
+
+Docker Compose runs the Flask API and PostgreSQL database together.
+
+### 1. Create the environment file
+
+    cp .env.example .env
+
+Edit `.env` and provide:
+
+- A generated `JWT_SECRET`.
+- A generated `SECRET_KEY`.
+- `POSTGRES_DB=device_registry`.
+- `POSTGRES_USER=device_registry_user`.
+- A strong, unique `POSTGRES_PASSWORD`.
+
+Generate a PostgreSQL password with:
+
+    openssl rand -hex 32
+
+Leave `DATABASE_URL` blank in the host `.env` file. Compose constructs the PostgreSQL connection URL for the Flask container using the `db` service hostname.
+
+Never commit `.env` or share its secret values.
+
+### 2. Validate the Compose configuration
+
+    docker compose config --quiet
+
+### 3. Build and start the application
+
+    docker compose up --build -d
+
+The stack contains:
+
+- `web`: Flask API served by Gunicorn.
+- `db`: PostgreSQL 16 database.
+
+The API is published locally at:
+
+    http://127.0.0.1:8001
+
+The database is accessible internally to the Flask container at `db:5432`. PostgreSQL does not need a published host port.
+
+### 4. Check service status and logs
+
+    docker compose ps
+
+    docker compose logs --tail=100 web
+
+    docker compose logs --tail=100 db
+
+The database health check must pass before the Flask service starts.
+
+The web container automatically runs Flask-Migrate migrations before starting Gunicorn.
+
+You do not need to run `flask db upgrade` manually for the normal Compose startup.
+
+### 5. Verify the health endpoint
+
+    curl -i http://127.0.0.1:8001/health
+
+Expected result: HTTP 200 OK.
+
+## Authentication and Device Smoke Test
+
+The following commands provide a basic registration, login, and device-creation test. Run them in the same terminal from the project root.
+
+Register a test user:
+
+    curl -i -X POST http://127.0.0.1:8001/auth/register \
+      -H "Content-Type: application/json" \
+      -d '{"email":"developer@example.test","password":"change-this-password"}'
+
+Log in and capture the access token:
+
+    LOGIN_RESPONSE=$(curl -fsS -X POST http://127.0.0.1:8001/auth/login \
+      -H "Content-Type: application/json" \
+      -d '{"email":"developer@example.test","password":"change-this-password"}')
+
+    TOKEN=$(printf '%s' "$LOGIN_RESPONSE" | python -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
+
+Create a device:
+
+    curl -i -X POST http://127.0.0.1:8001/devices \
+      -H "Content-Type: application/json" \
+      -H "Authorization: Bearer $TOKEN" \
+      -d '{"name":"Development Laptop","device_type":"laptop","manufacturer":"HP","operating_system":"Linux"}'
+
+List the authenticated user's devices:
+
+    curl -i http://127.0.0.1:8001/devices \
+      -H "Authorization: Bearer $TOKEN"
+
+Clear the token when finished:
+
+    unset TOKEN LOGIN_RESPONSE
+
+Expected statuses:
+
+- Registration: HTTP 201 Created.
+- Login: HTTP 200 OK.
+- Device creation: HTTP 201 Created.
+- Device listing: HTTP 200 OK.
+
+Use a fresh email address for each registration test.
 
 ## Database Migrations
 
-Flask-Migrate is installed and initialized in the application factory.
+Flask-Migrate and Alembic manage database schema changes.
 
-The migration repository has not yet been initialized, and no migration files have been created at this stage.
+The migration repository currently includes migrations for:
 
-Database models and migration instructions will be added as development progresses.
+- Creating the users table.
+- Adding the user role.
+- Creating the devices table.
 
-## Development Notes
+For local development, apply migrations with:
 
-- Work on feature branches rather than directly on main.
-- Use focused commits with clear descriptive messages.
-- Keep environment secrets and local database files out of Git.
-- Update this README as new functionality is implemented.
+    flask --app 'device_registry:create_app("development")' db upgrade
 
-Docker and Docker Compose instructions will be added when containerization is implemented.
+For Docker Compose, migrations run automatically when the web container starts, before Gunicorn launches.
+
+## Database Persistence
+
+Docker Compose uses the named volume:
+
+    device-registry-postgres-data
+
+It stores PostgreSQL data independently of the database container.
+
+Stop and remove the Compose containers while preserving database records:
+
+    docker compose down
+
+Start the stack again:
+
+    docker compose up -d
+
+The existing PostgreSQL data remains available.
+
+**Warning:** `docker compose down -v` removes named volumes and deletes the persistent Compose database data. Only use it when intentionally resetting the database.
+
+## Useful Docker Compose Commands
+
+Check service status:
+
+    docker compose ps
+
+Follow Flask logs:
+
+    docker compose logs -f web
+
+Restart services:
+
+    docker compose restart
+
+Stop services while preserving database data:
+
+    docker compose down
+
+Rebuild and restart:
+
+    docker compose up --build -d
+
+## Environment Variables
+
+| Variable | Purpose |
+|---|---|
+| `JWT_SECRET` | Signs and verifies JWT authentication tokens. |
+| `SECRET_KEY` | Flask application secret. |
+| `DATABASE_URL` | SQLAlchemy database connection URL. |
+| `POSTGRES_DB` | PostgreSQL database name. |
+| `POSTGRES_USER` | PostgreSQL database user. |
+| `POSTGRES_PASSWORD` | PostgreSQL database password. |
+
+**Security:** `.env` contains private values and must never be committed. `.env.example` contains placeholders and can safely be tracked in Git.
+
+## Development and Git Practices
+
+- Work on feature branches rather than directly on `main`.
+- Use focused commits with descriptive messages.
+- Keep secrets, virtual environments, and local database files out of Git.
+- Create database migrations when model changes require schema changes.
+- Verify the application and its database before publishing a release.
+- Keep README instructions aligned with the exact version being deployed.

@@ -21,6 +21,7 @@ def token_required(view_function):
             return jsonify({
                 "code": "UNAUTHORIZED",
                 "message": "A valid Bearer token is required.",
+                "errors": {},
             }), 401
 
         token = parts[1]
@@ -32,6 +33,7 @@ def token_required(view_function):
             return jsonify({
                 "code": "UNAUTHORIZED",
                 "message": "A valid Bearer token is required.",
+                "errors": {},
             }), 401
 
         try:
@@ -53,6 +55,7 @@ def token_required(view_function):
             return jsonify({
                 "code": "UNAUTHORIZED",
                 "message": "Access token has expired.",
+                "errors": {},
             }), 401
 
         except (
@@ -65,6 +68,7 @@ def token_required(view_function):
             return jsonify({
                 "code": "UNAUTHORIZED",
                 "message": "A valid Bearer token is required.",
+                "errors": {},
             }), 401
 
         # Make the verified identity available to the route.
