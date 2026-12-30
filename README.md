@@ -20,7 +20,45 @@ The API currently includes:
 - SQLAlchemy models and Flask-Migrate database migrations.
 - Docker and Docker Compose support with PostgreSQL.
 
-Public host deployment is the next project milestone.
+The API is publicly deployed and has been verified with registration,
+login, authenticated profile access, and database-backed device operations.
+
+## Live Deployment
+
+- **API base URL:** https://device-registry-api.onrender.com
+- **Health check:** https://device-registry-api.onrender.com/health
+- **Application host:** Render, using the repository Dockerfile.
+- **Database:** Managed PostgreSQL hosted by Neon.
+
+Render builds the Docker image from this repository. The
+`docker-entrypoint.sh` startup script applies database migrations before
+starting Gunicorn. The production database URL and application secrets are
+configured as Render environment variables and are not stored in this
+repository.
+
+The free Render web service may spin down after inactivity. The first request
+after an idle period can take longer while the service starts.
+
+The API's health endpoint is `/health`. The root path `/` is not an API
+endpoint.
+
+### Deployment Verification
+
+The hosted deployment was tested on December 30, 2026.
+
+| Verification | Observed result |
+|---|---|
+| PostgreSQL connection and migrations | All three migrations applied |
+| Gunicorn startup | Listening on Render port 10000 |
+| `GET /health` | HTTP 200 |
+| `POST /auth/register` | HTTP 201 |
+| `POST /auth/login` | HTTP 200 |
+| `GET /auth/me` with JWT | HTTP 200 |
+| `POST /devices` with JWT | HTTP 201 |
+| `GET /devices` with JWT | HTTP 200 |
+
+The device creation test was followed by a device-list request that returned
+the newly created database record.
 
 ## Requirements
 
